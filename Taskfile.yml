@@ -73,7 +73,15 @@ tasks:
       - bash tools/package-macos.sh
       - bash tools/package-windows.sh
       - task: updates:checksums
+      - task: updates:verify
   updates:checksums:
     desc: Generate mandatory SHA256SUMS for the dedicated update payloads
     cmds:
       - go run ./tools/update-checksums -version {{.VERSION}}
+  updates:verify:
+    desc: Stage the packaged updates through Wails against a local release
+    platforms: [darwin]
+    env:
+      CEREALS_UPDATE_DIR: '{{.ROOT_DIR}}/bin/updates'
+    cmds:
+      - go test -count=1 -v -run '^TestPackagedUpdates$' ./internal/appupdate

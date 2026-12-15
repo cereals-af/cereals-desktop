@@ -4,7 +4,7 @@ info:
   productName: cereals
   productIdentifier: cn.creals.desktop
   description: Local Kubernetes workspace
-  version: 1.0.0
+  version: 1.0.1
 dev_mode:
   root_path: .
   log_level: warn

@@ -11,10 +11,11 @@ const outputLimit = 256 << 10
 const chunkLimit = 32 << 10
 const inputLimit = 64 << 10
 
-// outputBuffer blocks the producer at a fixed byte limit. Poll is replayable:
-// data is discarded only when a subsequent cursor acknowledges receipt.
+// Terminal output applies backpressure at outputLimit. Logs use the bounded
+// archive as their replay buffer so collecting them never waits for Poll.
 type outputBuffer struct {
 	ctx           context.Context
+	archive       *logArchive
 	mu            sync.Mutex
 	bytes         []byte
 	base, offered uint64
@@ -27,6 +28,18 @@ func newOutput(ctx context.Context) *outputBuffer {
 }
 func (b *outputBuffer) signal() { close(b.changed); b.changed = make(chan struct{}) }
 func (b *outputBuffer) Write(p []byte) (int, error) {
+	if b.archive != nil {
+		if err := b.ctx.Err(); err != nil {
+			return 0, err
+		}
+		n, err := b.archive.Write(p)
+		if n > 0 {
+			b.mu.Lock()
+			b.signal()
+			b.mu.Unlock()
+		}
+		return n, err
+	}
 	written := 0
 	for len(p) > 0 {
 		b.mu.Lock()
@@ -65,19 +78,30 @@ func (b *outputBuffer) read(cursor uint64) (Update, <-chan struct{}, error) {
 	if cursor < b.base || cursor > b.offered {
 		return Update{}, nil, errors.New("会话读取位置无效，请重新打开会话")
 	}
-	if cursor > b.base {
-		n := int(cursor - b.base)
-		copy(b.bytes, b.bytes[n:])
-		b.bytes = b.bytes[:len(b.bytes)-n]
-		b.base = cursor
-		b.signal()
+	var data []byte
+	var atEnd bool
+	if b.archive != nil {
+		var err error
+		data, atEnd, err = b.archive.readChunk(cursor)
+		if err != nil {
+			return Update{}, nil, err
+		}
+	} else {
+		if cursor > b.base {
+			n := int(cursor - b.base)
+			copy(b.bytes, b.bytes[n:])
+			b.bytes = b.bytes[:len(b.bytes)-n]
+			b.signal()
+		}
+		data = b.bytes[:min(chunkLimit, len(b.bytes))]
+		atEnd = len(data) == len(b.bytes)
 	}
+	b.base = cursor
 	result := b.update
-	n := min(chunkLimit, len(b.bytes))
-	result.Data = base64.StdEncoding.EncodeToString(b.bytes[:n])
-	result.Cursor = b.base + uint64(n)
+	result.Data = base64.StdEncoding.EncodeToString(data)
+	result.Cursor = cursor + uint64(len(data))
 	b.offered = max(b.offered, result.Cursor)
-	result.Done = result.State != "connecting" && result.State != "running" && n == len(b.bytes)
+	result.Done = result.State != "connecting" && result.State != "running" && atEnd
 	return result, b.changed, nil
 }
 

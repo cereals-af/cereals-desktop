@@ -1,10 +1,104 @@
 package session
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"io"
+	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestBackgroundLogsArchiveAndReplayWithoutPolling(t *testing.T) {
+	for _, storage := range []string{"file", "memory"} {
+		t.Run(storage, func(t *testing.T) {
+			payload := bytes.Repeat([]byte("日志 sample\n"), 81920)
+			start := make(chan struct{})
+			written := make(chan error, 1)
+			s, _ := setup(t, func(ctx context.Context, _ Request, streams Streams) (Outcome, error) {
+				select {
+				case <-start:
+				case <-ctx.Done():
+					return Outcome{}, ctx.Err()
+				}
+				streams.Ready(0)
+				_, err := io.Copy(streams.Output, io.LimitReader(bytes.NewReader(payload), int64(len(payload))))
+				written <- err
+				return Outcome{}, err
+			})
+			s.archiveDirs = []string{filepath.Join(t.TempDir(), "日志 归档")}
+			if storage == "memory" {
+				s.archiveDirs = []string{}
+			}
+			req := request()
+			req.Kind, req.Follow, req.TailLines = "logs", true, 500
+			id, err := s.Start(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close(id)
+			op, err := s.get(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (op.output.archive.file != nil) != (storage == "file") {
+				t.Fatalf("expected %s archive", storage)
+			}
+			s.SetBackground(true)
+			close(start)
+			select {
+			case err := <-written:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("log collection blocked by suspended renderer")
+			}
+			snapshot, err := s.OpenLog(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer snapshot.Close()
+			got, err := io.ReadAll(snapshot.Reader)
+			if err != nil || !bytes.Equal(got, payload) {
+				t.Fatalf("background archive: %d bytes, error %v", len(got), err)
+			}
+			s.SetBackground(false)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			first, err := s.Poll(ctx, id, 0)
+			if err != nil || first.Done || first.Cursor == 0 || first.Cursor > chunkLimit {
+				t.Fatalf("first chunk: cursor=%d done=%v err=%v", first.Cursor, first.Done, err)
+			}
+			if _, err := s.Poll(ctx, id, first.Cursor+1); err == nil {
+				t.Fatal("accepted a cursor beyond the last delivered byte")
+			}
+			var replay bytes.Buffer
+			var update Update
+			for !update.Done {
+				update, err = s.Poll(ctx, id, update.Cursor)
+				if err != nil {
+					t.Fatal(err)
+				}
+				chunk, err := base64.StdEncoding.DecodeString(update.Data)
+				if err != nil || len(chunk) > chunkLimit {
+					t.Fatalf("invalid chunk: %d bytes, error %v", len(chunk), err)
+				}
+				replay.Write(chunk)
+				if update.Cursor != uint64(replay.Len()) {
+					t.Fatalf("cursor %d, received %d", update.Cursor, replay.Len())
+				}
+			}
+			if update.State != "completed" || !bytes.Equal(replay.Bytes(), payload) {
+				t.Fatalf("foreground replay: %s, %d bytes", update.State, replay.Len())
+			}
+			if _, err := s.Poll(ctx, id, 0); err == nil {
+				t.Fatal("accepted a stale cursor")
+			}
+		})
+	}
+}
 
 func TestHiddenWindowRetainsSessionButResumeRestoresExpiry(t *testing.T) {
 	service, _ := setup(t, func(ctx context.Context, _ Request, _ Streams) (Outcome, error) {

@@ -4,15 +4,17 @@ package session
 
 import "os"
 
-func newArchiveFile() (*os.File, error) {
-	file, err := os.CreateTemp("", "cereals-session-*.log")
+// openArchiveFile creates a private temporary file in dir. Unlinking on open
+// lets the kernel reclaim it even after an abnormal exit; if the filesystem
+// rejects unlinking an open file, the path is returned for cleanup on close.
+func openArchiveFile(dir string) (*os.File, string, error) {
+	file, err := os.CreateTemp(dir, "cereals-session-*.log")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if err = os.Remove(file.Name()); err != nil {
-		file.Close()
-		os.Remove(file.Name())
-		return nil, err
+	name := file.Name()
+	if err = os.Remove(name); err != nil {
+		return file, name, nil
 	}
-	return file, nil
+	return file, "", nil
 }

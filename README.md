@@ -6,7 +6,7 @@
 
 cereals 是一个开源 Kubernetes 桌面客户端，使用 **Wails 3、Go、React 和 TypeScript** 构建。应用运行在你的电脑上，使用本地 kubeconfig 中的身份访问远端集群，无需为 cereals 在集群内额外部署服务。
 
-当前源码版本为 **1.0.0**，界面与文档以中文为主，采用 **Apache-2.0** 许可证。远端集群的网络连通性和操作权限由你准备，应用通过 Kubernetes API 执行查询与操作。
+当前源码版本为 **1.0.1**，界面与文档以中文为主，采用 **Apache-2.0** 许可证。远端集群的网络连通性和操作权限由你准备，应用通过 Kubernetes API 执行查询与操作。
 
 [下载发行版](https://github.com/cereals-af/cereals-desktop/releases) · [使用指南](docs/user-guide.md) · [本地开发与构建](docs/development.md) · [问题反馈](https://github.com/cereals-af/cereals-desktop/issues)
 
@@ -54,12 +54,12 @@ cereals 是一个开源 Kubernetes 桌面客户端，使用 **Wails 3、Go、Rea
 
 ## 下载与安装
 
-在 [GitHub Releases](https://github.com/cereals-af/cereals-desktop/releases) 选择与你的平台匹配的安装包。若尚无可下载版本，可按下方说明从源码构建。
+在 [GitHub Releases](https://github.com/cereals-af/cereals-desktop/releases) 选择与你的平台匹配的安装包。下表以当前源码版本为例，可下载的版本以 Release 页面为准。
 
-| 平台                              | 1.0.0 安装包                            | 安装方式                                            |
+| 平台                              | 1.0.1 安装包                            | 安装方式                                            |
 | --------------------------------- | --------------------------------------- | --------------------------------------------------- |
-| macOS，Apple Silicon，15.0+       | `cereals-1.0.0-macos-arm64.dmg`         | 打开 DMG，将 `cereals.app` 拖入 Applications 后运行 |
-| Windows 10/11，Intel / AMD x86-64 | `cereals-1.0.0-windows-amd64-setup.exe` | 运行安装向导；需要 WebView2 Runtime                 |
+| macOS，Apple Silicon，15.0+       | `cereals-1.0.1-macos-arm64.dmg`         | 打开 DMG，将 `cereals.app` 拖入 Applications 后运行 |
+| Windows 10/11，Intel / AMD x86-64 | `cereals-1.0.1-windows-amd64-setup.exe` | 运行安装向导，需要 WebView2 Runtime                 |
 
 发行附件提供 SHA-256 校验文件。macOS 当前打包使用本地 ad-hoc 签名，尚未配置 Developer ID 签名和 Apple 公证；Windows 尚未配置 Authenticode 签名，系统可能提示发布者未验证。Windows 实机安装和跨版本更新仍需验证，Linux 暂无已验证的发行包。
 

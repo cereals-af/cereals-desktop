@@ -35,9 +35,14 @@ import (
 // Exercise real API-server authorization and WebSocket-to-SPDY proxying against
 // a test-owned kubelet protocol endpoint. No container runtime is simulated here.
 func TestAPIServerPodSessions(t *testing.T) {
+	backgroundLogs := strings.Repeat("background log entry\n", 32768)
 	kubelet := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/containerLogs/"):
+			if r.URL.Query().Get("follow") == "true" {
+				io.WriteString(w, backgroundLogs)
+				return
+			}
 			if r.URL.Query().Get("previous") != "true" {
 				t.Error("previous logs option missing")
 			}
@@ -100,6 +105,7 @@ func TestAPIServerPodSessions(t *testing.T) {
 	if output.String() != "previous container log\n" {
 		t.Fatal(output.String())
 	}
+	checkBackgroundLogs(t, ctx, client, request, backgroundLogs)
 	request.Kind = "exec"
 	request.Command = []string{"/bin/sh"}
 	output.Reset()
@@ -117,6 +123,51 @@ func TestAPIServerPodSessions(t *testing.T) {
 	}
 	checkProxiedForward(t, ctx, client, request)
 	checkSessionRBAC(t, ctx, config, core, request)
+}
+
+type sessionResolver struct{ client session.Client }
+
+func (r sessionResolver) SessionClient(string) (session.Client, error) { return r.client, nil }
+
+func checkBackgroundLogs(t *testing.T, ctx context.Context, client session.Client, req session.Request, want string) {
+	t.Helper()
+	s := session.NewService(ctx, sessionResolver{client})
+	defer s.ServiceShutdown()
+	req.Previous, req.Follow = false, true
+	id, err := s.Start(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetBackground(true)
+	// Inspect export snapshots only. Poll would drain the output buffer and
+	// conceal regressions where a suspended renderer blocks the log stream.
+	deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	var size int64
+	for {
+		select {
+		case <-deadline.Done():
+			t.Fatalf("background archive stalled at %d of %d bytes", size, len(want))
+		case <-tick.C:
+			snap, err := s.OpenLog(id)
+			if err != nil {
+				continue
+			}
+			size = snap.Bytes
+			if size < int64(len(want)) {
+				snap.Close()
+				continue
+			}
+			got, err := io.ReadAll(snap.Reader)
+			snap.Close()
+			if err != nil || string(got) != want {
+				t.Fatalf("background export mismatch: %d bytes, err=%v", len(got), err)
+			}
+			return
+		}
+	}
 }
 
 func checkSessionRBAC(t *testing.T, ctx context.Context, config *rest.Config, core kubernetes.Interface, request session.Request) {

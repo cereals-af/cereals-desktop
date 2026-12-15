@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+
+	"github.com/cereals-af/cereals-desktop/internal/buildinfo"
 )
 
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -30,7 +32,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 func main() {
 	binary := flag.String("binary", "bin/cereals", "compiled macOS executable")
 	output := flag.String("out", "bin/cereals.app", "destination app bundle")
-	version := flag.String("version", "1.0.0", "three-part application version")
+	version := flag.String("version", buildinfo.Version, "three-part application version")
 	flag.Parse()
 	if err := run(*binary, *output, *version); err != nil {
 		fmt.Fprintln(os.Stderr, err)

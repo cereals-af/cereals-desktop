@@ -68,7 +68,7 @@ func main() {
 	store := localstore.NewSources(filepath.Join(appConfigDir, "sources.json"))
 	manager := cluster.NewManager(ctx, kube.Factory{}, store, localstore.NewConnectionPreferences(filepath.Join(appConfigDir, "connection.json")))
 	manifests := manifest.NewService(manager)
-	podSessions := session.NewService(ctx, manager)
+	podSessions := session.NewService(ctx, manager, session.WithArchiveDirs(filepath.Join(appConfigDir, "log-archives")))
 	picker := &nativePicker{}
 	fileTransfers := filetransfer.NewService(ctx, podSessions, manager, picker)
 	watches := observe.NewService(ctx, manager)

@@ -21,8 +21,8 @@ go run ./tools/package-macos -binary "$staging/cereals" \
 # Ad-hoc signing is required for arm64 integrity; it is not Developer ID signing.
 codesign --force --sign - --timestamp=none "$staging/volume/cereals.app"
 codesign --verify --deep --strict "$staging/volume/cereals.app"
-# Wails replaces the entire bundle, including Info.plist and its code signature.
-ditto -c -k --sequesterRsrc --keepParent "$staging/volume/cereals.app" \
+# Wails accepts one top-level entry only. Resource forks add a second __MACOSX tree.
+ditto -c -k --norsrc --keepParent "$staging/volume/cereals.app" \
   "$updates/cereals-$version-update-darwin-$arch.zip"
 ln -s /Applications "$staging/volume/Applications"
 printf '%s\n' \

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"io"
 	"sync"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 type operation struct {
 	owner        context.Context
 	closeOwner   context.CancelFunc
-	archive      *logArchive
 	request      Request
 	connectionID string
 	ctx          context.Context
@@ -27,19 +25,36 @@ type operation struct {
 	touched      time.Time
 }
 type Service struct {
-	ctx        context.Context
-	cancel     context.CancelFunc
-	resolver   Resolver
-	mu         sync.Mutex
-	sessions   map[string]*operation
-	workers    sync.WaitGroup
-	active     int
-	background bool
+	ctx         context.Context
+	cancel      context.CancelFunc
+	resolver    Resolver
+	archiveDirs []string
+	mu          sync.Mutex
+	sessions    map[string]*operation
+	workers     sync.WaitGroup
+	active      int
+	background  bool
 }
 
-func NewService(ctx context.Context, resolver Resolver) *Service {
+// Option configures optional Session service dependencies.
+type Option func(*Service)
+
+// WithArchiveDirs appends fallback directories for temporary log archives.
+func WithArchiveDirs(dirs ...string) Option {
+	return func(s *Service) {
+		s.archiveDirs = append(s.archiveDirs, dirs...)
+	}
+}
+
+func NewService(ctx context.Context, resolver Resolver, options ...Option) *Service {
 	ctx, cancel := context.WithCancel(ctx)
 	s := &Service{ctx: ctx, cancel: cancel, resolver: resolver, sessions: make(map[string]*operation)}
+	for _, option := range options {
+		if option != nil {
+			option(s)
+		}
+	}
+	s.archiveDirs = defaultArchiveDirs(s.archiveDirs)
 	s.workers.Go(s.reap)
 	return s
 }
@@ -75,6 +90,20 @@ func (s *Service) Start(ctx context.Context, request Request) (string, error) {
 	if err = validate(request, pod); err != nil {
 		return "", err
 	}
+	// Opening a fallback file can be slow. Do not block other sessions' polls,
+	// cancellation or input while probing candidate directories.
+	var archive *logArchive
+	if request.Kind == "logs" {
+		archive = newLogArchiveIn(s.archiveDirs)
+	}
+	id, err := s.register(ctx, request, client, archive)
+	if err != nil && archive != nil {
+		archive.close()
+	}
+	return id, err
+}
+
+func (s *Service) register(ctx context.Context, request Request, client Client, archive *logArchive) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil || ctx.Err() != nil {
@@ -85,16 +114,12 @@ func (s *Service) Start(ctx context.Context, request Request) (string, error) {
 	}
 	owner, closeOwner := context.WithCancel(s.ctx)
 	lifetime, cancel := context.WithCancel(owner)
-	var archive *logArchive
-	if request.Kind == "logs" {
-		archive, err = newLogArchive()
-		if err != nil {
-			cancel()
-			closeOwner()
-			return "", err
-		}
+	op := &operation{
+		owner: owner, closeOwner: closeOwner, request: request, connectionID: client.ConnectionID(),
+		ctx: lifetime, cancel: cancel, output: newOutput(lifetime), input: newInput(lifetime),
+		sizes: make(chan Size, 1), touched: time.Now(),
 	}
-	op := &operation{owner: owner, closeOwner: closeOwner, archive: archive, request: request, connectionID: client.ConnectionID(), ctx: lifetime, cancel: cancel, output: newOutput(lifetime), input: newInput(lifetime), sizes: make(chan Size, 1), touched: time.Now()}
+	op.output.archive = archive
 	op.sizes <- Size{request.Columns, request.Rows}
 	id := uuid.NewString()
 	s.sessions[id] = op
@@ -109,15 +134,18 @@ func (s *Service) run(op *operation, client Client) {
 	defer close(watcherDone)
 	go monitorPod(op, client, watcherDone, 5*time.Second)
 	defer op.cancel()
-	var output io.Writer = op.output
-	if op.archive != nil {
-		output = io.MultiWriter(op.archive, op.output)
+	outcome, err := client.RunSession(op.ctx, op.request, Streams{
+		Input: op.input, Output: op.output, Sizes: op.sizes,
+		Ready: func(port uint16) { op.output.status("running", "", port, -1) },
+	})
+	var archiveErr error
+	if op.output.archive != nil {
+		archiveErr = op.output.archive.err()
 	}
-	outcome, err := client.RunSession(op.ctx, op.request, Streams{Input: op.input, Output: output, Sizes: op.sizes, Ready: func(port uint16) { op.output.status("running", "", port, -1) }})
 	state, message := "completed", "会话已结束"
 	switch {
-	case op.archive != nil && op.archive.err() != nil:
-		state, message = "stopped", op.archive.err().Error()
+	case archiveErr != nil:
+		state, message = "stopped", archiveErr.Error()
 	case op.ctx.Err() != nil:
 		state, message = "stopped", "会话已停止或集群连接已断开"
 	case err != nil:
@@ -239,8 +267,8 @@ func (s *Service) remove(id string) {
 	if op := s.sessions[id]; op != nil {
 		op.cancel()
 		op.closeOwner()
-		if op.archive != nil {
-			op.archive.close()
+		if op.output.archive != nil {
+			op.output.archive.close()
 		}
 		delete(s.sessions, id)
 	}

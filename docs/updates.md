@@ -18,23 +18,27 @@
 
 ## 发布附件
 
-`wails3 task package:installers` 构建安装器及专用更新附件，最后生成更新器所需的 `bin/updates/SHA256SUMS`。
+`wails3 task package:installers` 构建安装器和专用更新附件，生成 `bin/updates/SHA256SUMS`，并通过 Wails 在本机验证更新包。
 
-| 用途             | 1.0.0 附件示例                           | 位置              |
+| 用途             | 1.0.1 附件示例                           | 位置              |
 | ---------------- | ---------------------------------------- | ----------------- |
-| macOS 首次安装   | `cereals-1.0.0-macos-arm64.dmg`          | `bin/installers/` |
-| Windows 首次安装 | `cereals-1.0.0-windows-amd64-setup.exe`  | `bin/installers/` |
-| macOS 自动更新   | `cereals-1.0.0-update-darwin-arm64.zip`  | `bin/updates/`    |
-| Windows 自动更新 | `cereals-1.0.0-update-windows-amd64.exe` | `bin/updates/`    |
+| macOS 首次安装   | `cereals-1.0.1-macos-arm64.dmg`          | `bin/installers/` |
+| Windows 首次安装 | `cereals-1.0.1-windows-amd64-setup.exe`  | `bin/installers/` |
+| macOS 自动更新   | `cereals-1.0.1-update-darwin-arm64.zip`  | `bin/updates/`    |
+| Windows 自动更新 | `cereals-1.0.1-update-windows-amd64.exe` | `bin/updates/`    |
 | 更新完整性校验   | `SHA256SUMS`                             | `bin/updates/`    |
 
-macOS ZIP 内是完整、已签名的 `cereals.app`，更新时连同 Info.plist、资源和签名一起替换。Windows 更新附件是独立程序，不能用 NSIS 安装器替代。附件匹配明确排除 DMG、setup.exe 和校验侧文件。macOS 架构随构建宿主；Windows 当前脚本构建 amd64。尚未发布对应架构附件会报告无匹配文件，不能回退到其他平台。
+macOS ZIP 顶层只能有完整、已签名的 `cereals.app`。如果包含额外的 `__MACOSX` 目录，Wails 会拒绝解压。Windows 更新附件是独立程序，不能用 NSIS 安装器替代。macOS 架构随构建宿主，Windows 当前脚本构建 amd64。尚未发布对应架构附件时会报告无匹配文件。
 
-1. 更新 `frontend/package.json` 与锁文件中的版本，以及 `build/config.yml`、Windows manifest 中的发行版本。侧栏、Go 更新器、User-Agent、安装器和 macOS Bundle 通过构建脚本使用 npm 版本。
+在 macOS 上可单独运行 `wails3 task updates:verify`。该任务用本地 HTTP 服务模拟 GitHub Release，让 Wails 从 1.0.0 检查、下载、校验和暂存当前版本，并检查本机架构的 macOS 应用签名、版本和 Windows amd64 程序格式。它不会发布附件或替换正在使用的应用。
+
+## 发布步骤
+
+1. 更新 `frontend/package.json` 与锁文件中的版本，以及 `internal/buildinfo/version.go`、`build/config.yml` 和 Windows manifest 中的版本。侧栏、Go 更新器、User-Agent、安装器和 macOS Bundle 通过构建脚本使用 npm 版本。
 2. 为本次发行准备干净的 `bin/updates/`。校验工具会拒绝混入其他版本、未知文件、目录和符号链接。
 3. 运行 `wails3 task package:installers`。跨机器收集其他架构附件时，将它们合并到同一个更新目录，再运行 `wails3 task updates:checksums`。
 4. 创建对应标签的草稿 Release，上传该版本的安装器、全部专用更新附件和 **名称严格为 `SHA256SUMS`** 的校验文件。逐项核对版本和校验值，再公开 Release。不要先公开版本再补附件。
-5. 从上一版本的已安装应用执行检查、下载、重启，确认新版本、配置和菜单正常。macOS 必须从可写的安装位置运行，不能从只读 DMG 内执行更新；Windows 在当前用户安装目录验证。未接入更新器的旧 creals 版本需要先手工安装 cereals 1.0.0。
+5. 从上一版本的已安装应用执行检查、下载、重启，确认新版本、配置和菜单正常。macOS 必须从可写的安装位置运行，不能从只读 DMG 内执行更新。Windows 在当前用户安装目录验证。未接入更新器的旧 creals 版本需要先手工安装 cereals 1.0.0 或更高版本。
 
 本地构建和打包命令不会创建 Git 标签、上传附件或公开 Release，这些发行操作需要单独执行。1.0.0 是更新基线，不会提示更新到同一版本。
 

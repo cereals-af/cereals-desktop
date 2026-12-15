@@ -82,7 +82,7 @@ Windows 安装器打包需要 `makensis`，并使用 Wails 提供的 WebView2 bo
 | `bin/installers/` | DMG、Windows 安装器及各自的 SHA-256 校验文件 |
 | `bin/updates/`    | 专用更新附件与更新器要求的 `SHA256SUMS`      |
 
-版本取自 `frontend/package.json`，构建任务将其注入 Go 版本信息，打包脚本使用同一版本生成文件名和平台元数据。修改发行版本时还需同步锁文件、`build/config.yml` 及 Windows manifest，详见 [更新与发布](updates.md)。
+版本取自 `frontend/package.json`，构建任务将其注入 Go 版本信息，打包脚本使用同一版本生成文件名和平台元数据。修改发行版本时还需同步锁文件、`internal/buildinfo/version.go`、`build/config.yml` 及 Windows manifest，详见 [更新与发布](updates.md)。
 
 开发构建不更新自身。macOS 的自动更新仅支持标准 `.app` 包，直接运行 `bin/cereals` 时不启用自动更新。
 

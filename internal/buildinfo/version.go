@@ -2,4 +2,4 @@
 package buildinfo
 
 // Version is set from frontend/package.json by the build and packaging tasks.
-var Version = "1.0.0"
+var Version = "1.0.1"
